@@ -15,13 +15,14 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, Iterator, List, Optional
 
 from prezzemolo.utility import to_string
 
 from rp2.abstract_entry import AbstractEntry
+from rp2.account import Account
 from rp2.configuration import Configuration
-from rp2.in_transaction import Account, InTransaction
+from rp2.in_transaction import InTransaction
 from rp2.input_data import InputData
 from rp2.intra_transaction import IntraTransaction
 from rp2.logger import LOGGER
@@ -29,6 +30,8 @@ from rp2.out_transaction import OutTransaction
 from rp2.rp2_decimal import ZERO, RP2Decimal
 from rp2.rp2_error import RP2TypeError, RP2ValueError
 
+# The 10-decimal precision that balances used before: RP2 no longer uses it, and keeps it for programs that import it (RP2 1.7.2 had it).
+# Balances now use RP2Decimal's precision (13 decimals), like the lots (see BalanceSet).
 CRYPTO_BALANCE_DECIMAL_MASK: Decimal = Decimal("1." + "0" * 10)
 
 
@@ -113,19 +116,13 @@ class BalanceSet:
         from_account: Account
         to_account: Account
 
-        in_transactions = list(self.__input_data.unfiltered_in_transaction_set)
-        intra_transactions = list(self.__input_data.unfiltered_intra_transaction_set)
-        out_transactions = list(self.__input_data.unfiltered_out_transaction_set)
-
-        transactions = in_transactions + intra_transactions + out_transactions
-        transactions = sorted(
-            transactions,
-            key=_transaction_time_sort_key,
-        )
-
+        # A wallet can't send or sell more than it holds (unless -n allows negative balances). The balances are compared with RP2Decimal's
+        # precision (13 decimals), like the lots of the gain/loss computation, in every year: e.g. a wallet that holds 1 coin and sends
+        # 1.00000000004 goes negative, and the transfer is reported here. Before, balances used 10 decimals and accepted such a transfer
+        # before the switch to per-wallet application: then the units of the wallets and of the lots differed at the switch.
         # Balances for bought and earned currency
-        for transaction in transactions:
-            if transaction.timestamp.date() > to_date:
+        for transaction in get_balance_order(self.__input_data):
+            if transaction.tax_date > to_date:
                 break
             if isinstance(transaction, InTransaction):
                 in_transaction: InTransaction = transaction
@@ -140,29 +137,35 @@ class BalanceSet:
                 to_account = Account(intra_transaction.to_exchange, intra_transaction.to_holder)
                 sent_balances[from_account] = sent_balances.get(from_account, ZERO) + intra_transaction.crypto_sent
                 received_balances[to_account] = received_balances.get(to_account, ZERO) + intra_transaction.crypto_received
+                # The sending wallet must hold what it sends, also when it sends to itself (the same exchange and holder): so its balance is
+                # checked before the received units arrive. Example: a wallet that holds 1 coin and sends 5 to itself with a fee of 0.01 (it
+                # receives 4.99) goes negative (-4), like a transfer of 5 to another wallet. Before (C05 of the third review of
+                # eprbell/rp2#155), only the net change of a transfer to the same wallet (-0.01) was checked: universal application accepted
+                # it and disposed of the fee, while per-wallet application rejected it, because the wallet's lots don't have the 5 coins.
                 final_balances[from_account] = final_balances.get(from_account, ZERO) - intra_transaction.crypto_sent
-                final_balances[to_account] = final_balances.get(to_account, ZERO) + intra_transaction.crypto_received
-                if (
-                    not RP2Decimal.is_equal_within_precision(final_balances[from_account], ZERO, CRYPTO_BALANCE_DECIMAL_MASK)
-                    and final_balances[from_account] < ZERO
-                    and not configuration.allow_negative_balances
-                ):
+                if final_balances[from_account] < ZERO and not configuration.allow_negative_balances:
+                    same_wallet_note = (
+                        f" (a transfer to the same wallet, which must hold the {intra_transaction.crypto_sent.normalize():f} {intra_transaction.asset} "
+                        f"it sends, although it receives {intra_transaction.crypto_received.normalize():f} back)"
+                        if from_account == to_account
+                        else ""
+                    )
                     raise RP2ValueError(
                         f'{intra_transaction.asset} balance of account "{from_account.exchange}" (holder "{from_account.holder}") went negative '
-                        f"({final_balances[from_account]}) on the following transaction: {intra_transaction}"
+                        f"({final_balances[from_account]}) on the following transaction{same_wallet_note}: {intra_transaction}"
                     )
+                final_balances[to_account] = final_balances.get(to_account, ZERO) + intra_transaction.crypto_received
 
-            # Balances for sold and gifted currency
+            # Balances for sold and gifted currency. The units that leave the wallet are crypto_out_with_fee, the amount that the gain/loss
+            # computation takes from the lots: the input can state it, also when it differs from crypto_out_no_fee + crypto_fee (with a
+            # warning), and then both must use the same amount. Example: a sale of 1 unit with a fee of 0.01 and a stated
+            # crypto_out_with_fee of 1.01000001 takes 1.01000001 units from the lots and from the balance.
             if isinstance(transaction, OutTransaction):
                 out_transaction: OutTransaction = transaction
                 from_account = Account(out_transaction.exchange, out_transaction.holder)
-                sent_balances[from_account] = sent_balances.get(from_account, ZERO) + out_transaction.crypto_out_no_fee + out_transaction.crypto_fee
-                final_balances[from_account] = final_balances.get(from_account, ZERO) - out_transaction.crypto_out_no_fee - out_transaction.crypto_fee
-                if (
-                    not RP2Decimal.is_equal_within_precision(final_balances[from_account], ZERO, CRYPTO_BALANCE_DECIMAL_MASK)
-                    and final_balances[from_account] < ZERO
-                    and not configuration.allow_negative_balances
-                ):
+                sent_balances[from_account] = sent_balances.get(from_account, ZERO) + out_transaction.crypto_out_with_fee
+                final_balances[from_account] = final_balances.get(from_account, ZERO) - out_transaction.crypto_out_with_fee
+                if final_balances[from_account] < ZERO and not configuration.allow_negative_balances:
                     raise RP2ValueError(
                         f'{out_transaction.asset} balance of account "{from_account.exchange}" (holder "{from_account.holder}") went negative '
                         f"({final_balances[from_account]}) on the following transaction: {out_transaction}"
@@ -183,7 +186,6 @@ class BalanceSet:
             self._balances.append(balance)
 
         self._balances.sort(key=_balance_sort_key)
-        self.__account_to_balances: Dict[Account, Balance] = {Account(balance.exchange, balance.holder): balance for balance in self._balances}
 
     def __str__(self) -> str:
         output: List[str] = []
@@ -220,12 +222,10 @@ class BalanceSet:
     def asset(self) -> str:
         return self.__asset
 
-    @property
-    def account_to_balance(self) -> Dict[Account, Balance]:
-        return self.__account_to_balances
 
-
-class BalanceSetIterator:
+# Like EntrySetIterator, it derives from Iterator, which adds the __iter__() method that the iterator protocol requires: without it,
+# comprehensions over a BalanceSet (e.g. [b for b in balance_set]) fail on Python 3.13+ with "'BalanceSetIterator' object is not iterable".
+class BalanceSetIterator(Iterator[Balance]):
     def __init__(self, balance_set: BalanceSet) -> None:
         self.__balance_set: BalanceSet = balance_set
         self.__balance_set_size: int = len(self.__balance_set._balances)
@@ -246,3 +246,15 @@ def _balance_sort_key(balance: Balance) -> str:
 
 def _transaction_time_sort_key(transaction: AbstractEntry) -> datetime:
     return transaction.timestamp
+
+
+# The transactions in the order in which they change the balances of the wallets: by time and, at the same instant, in-transactions, then
+# transfers, then out-transactions, each group in the order of its table (Python's sort is stable). Example: a wallet can sell a coin at the
+# instant at which it receives it.
+def get_balance_order(input_data: InputData) -> List[AbstractEntry]:
+    transactions: List[AbstractEntry] = [
+        *input_data.unfiltered_in_transaction_set,
+        *input_data.unfiltered_intra_transaction_set,
+        *input_data.unfiltered_out_transaction_set,
+    ]
+    return sorted(transactions, key=_transaction_time_sort_key)

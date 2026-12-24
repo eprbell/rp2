@@ -14,6 +14,7 @@
 
 import re
 import unittest
+from typing import Optional
 
 from dateutil.tz import tzutc
 
@@ -285,6 +286,33 @@ class TestInTransaction(unittest.TestCase):
             in_transaction.to_string(1, repr_format="False", extra_data=["foobar", "qwerty"])  # type: ignore
         with self.assertRaisesRegex(RP2TypeError, "Parameter 'extra_data' is not of type List"):
             in_transaction.to_string(1, repr_format=False, extra_data="foobar")  # type: ignore
+
+    # R18 of the second review of eprbell/rp2#155: a STAKING in-transaction must add units, like the other in-transactions. One with a
+    # negative or zero crypto_in stops with an error that names its row (and its unique id, if it has one) and says how RP2 records a
+    # staking loss: as an out-transaction of type STAKING. Before, the constructor accepted it (since RP2 1.6.0) and the tax computation
+    # stopped later, with an error that didn't name the row: "Parameter 'taxable_event_amount' has non-positive value -1" (or, for zero,
+    # "Parameter 'crypto_amount' has zero value"). A positive STAKING in-transaction is income, as before.
+    def test_staking_must_add_units(self) -> None:
+        for crypto_in, unique_id, unique_id_text in (("-1", "s1", " (unique id s1)"), ("-0.5", "s1", " (unique id s1)"), ("0", None, "")):
+            with self.subTest(crypto_in=crypto_in, unique_id=unique_id):
+                with self.assertRaises(RP2ValueError) as context:
+                    self._create_staking(RP2Decimal(crypto_in), unique_id)
+                self.assertEqual(
+                    str(context.exception),
+                    "B1 InTransaction (2021-01-02 08:42:43.882000+00:00, id 19): the STAKING in-transaction in row 19 of the B1 input sheet"
+                    f"{unique_id_text} has crypto_in {crypto_in}, which is not supported: an in-transaction must add units. Record a staking "
+                    "loss as an out-transaction of type STAKING",
+                )
+        staking: InTransaction = self._create_staking(RP2Decimal("0.5"), "s1")
+        self.assertEqual(staking.crypto_in, RP2Decimal("0.5"))
+        self.assertEqual(staking.fiat_in_with_fee, RP2Decimal("500"))
+        self.assertTrue(staking.is_taxable())
+
+    # A STAKING in-transaction of crypto_in coins at $1000 per coin, in row 19.
+    def _create_staking(self, crypto_in: RP2Decimal, unique_id: Optional[str]) -> InTransaction:
+        return InTransaction(
+            self._configuration, "2021-01-02T08:42:43.882Z", "B1", "BlockFi", "Bob", "Staking", RP2Decimal("1000"), crypto_in, row=19, unique_id=unique_id
+        )
 
     def test_bad_in_transaction(self) -> None:
         with self.assertRaisesRegex(RP2TypeError, "Parameter name is not a string:.*"):

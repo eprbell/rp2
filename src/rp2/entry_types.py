@@ -13,7 +13,7 @@
 # limitations under the License.
 
 from enum import Enum
-from typing import Dict, Optional, Set
+from typing import Dict, NamedTuple, Optional, Set
 
 from rp2.configuration import Configuration
 from rp2.localization import _
@@ -87,6 +87,60 @@ _transaction_type_values_to_translation: Dict[TransactionType, str] = {
     TransactionType.STAKING: _("staking"),
     TransactionType.WAGES: _("wages"),
 }
+
+
+# The sale of a crypto-to-crypto exchange that a row of the input refers to with its exchange_out_asset and exchange_out_unique_id fields
+# (see linked_exchange.py): the asset given and the unique id of its OUT row. Example: the purchase of 0.1 BTC paid with 2 ETH (an IN row of
+# the BTC sheet) refers to the sale of the 2 ETH (an OUT row of the ETH sheet with unique id x7) with ExchangeLink("ETH", "x7").
+class ExchangeLink(NamedTuple):
+    asset: str
+    unique_id: str
+
+    # The link of the exchange_out_asset and exchange_out_unique_id fields of a row, or None if both are blank. description names the row
+    # in the errors. The unique id is read like the unique_id field (see AbstractTransaction), so that the two can be compared.
+    @classmethod
+    def from_fields(cls, configuration: Configuration, description: str, asset: Optional[object], unique_id: Optional[object]) -> Optional["ExchangeLink"]:
+        asset_text: Optional[str] = _get_field_text(asset)
+        unique_id_text: Optional[str] = _get_field_text(unique_id)
+        if asset_text is None and unique_id_text is None:
+            return None
+        if asset_text is None or unique_id_text is None:
+            raise RP2ValueError(
+                f"{description}: 'exchange_out_asset' and 'exchange_out_unique_id' go together (the asset and the unique id of the sale of the "
+                "exchange): give both or neither"
+            )
+        return cls(configuration.type_check_asset("exchange_out_asset", asset_text), unique_id_text)
+
+    def __str__(self) -> str:
+        return f"{self.asset}/{self.unique_id}"
+
+
+# Why a broker withheld units of the asset received in an exchange (the withholding field of an IN row, see linked_exchange.py): to pay for
+# its services (service_fee) or as backup withholding of income tax (backup_withholding). A blank field means no withholding.
+class WithholdingPurpose(Enum):
+    BACKUP_WITHHOLDING = "backup_withholding"
+    SERVICE_FEE = "service_fee"
+
+    # The purpose of the withholding field of a row, or None if it's blank. description names the row in the errors.
+    @classmethod
+    def from_field(cls, description: str, value: Optional[object]) -> Optional["WithholdingPurpose"]:
+        text: Optional[str] = _get_field_text(value)
+        if text is None:
+            return None
+        for purpose in cls:
+            if text.lower() == purpose.value:
+                return purpose
+        raise RP2ValueError(f"{description}: invalid 'withholding' value '{text}': use service_fee or backup_withholding, or leave it blank")
+
+
+# The text of an optional field of the input, or None if it's blank. Numbers are read like the unique_id field (e.g. 7.0 is "7.0").
+def _get_field_text(value: Optional[object]) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, (str, int, float)):
+        raise RP2TypeError(f"Field value is not a string or a number: {value!r}")
+    text: str = str(value).strip()
+    return text or None
 
 
 class EntrySetType(Enum):

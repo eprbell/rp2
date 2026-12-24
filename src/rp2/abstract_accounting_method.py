@@ -19,7 +19,7 @@
 
 from enum import Enum
 from heapq import heappop, heappush
-from typing import cast, Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union, cast
 
 from rp2.in_transaction import InTransaction
 from rp2.rp2_decimal import ZERO, RP2Decimal
@@ -36,10 +36,67 @@ class AcquiredLotCandidatesOrder(Enum):
     NEWER_TO_OLDER = "newer_to_older"
 
 
+# Sort key of the feature-based accounting methods of RP2 1.7.2, kept for plugins written for it: the feature of the method (e.g. the
+# spot price), then the timestamp and row of the lot itself. The built-in methods use FeatureSortKey instead (see get_lot_sort_key()): the
+# lots that per-wallet application creates (for transfers and at the switch) have their own timestamp (when they arrived in the wallet) and
+# row (a negative number), so with this key they don't keep the order of the lots they come from when they tie on the feature.
 class AcquiredLotSortKey(NamedTuple):
     spot_price: RP2Decimal
     timestamp: float
     internal_id_int: int
+
+
+# Sort key of the built-in feature-based accounting methods (see get_lot_sort_key()): the feature of the method, then the tie keys.
+class FeatureSortKey(NamedTuple):
+    feature: RP2Decimal
+    acquisition_timestamp: float
+    original_row: int
+    arrival_timestamp: float
+    creation_order: int
+
+
+# The sort keys that feature-based accounting methods can return. A heap only contains keys of one method, so keys of different types are
+# never compared.
+LotSortKey = Union[AcquiredLotSortKey, FeatureSortKey]
+
+
+# The sort key of a lot for a method that takes lots in the order of feature, lowest first: e.g. -spot_price for HIFO (the highest price
+# first) or ZERO for a method that orders lots only by date (FIFO and LIFO in a wallet). Lots with the same feature are taken in this order
+# (the complete tie rule of the built-in methods):
+# 1. by the acquisition time of their original lot, the input lot that their coins come from: the lots that per-wallet application creates
+#    for transfers and at the switch (derived lots, see InTransaction.create_derived_lot()) have the acquisition time of their original lot,
+#    not the time they arrived in their wallet;
+# 2. then by the row of their original lot in the input: so with lots acquired at the same instant the order of the rows decides, and
+#    moving rows in the input can change the result.
+# 1 and 2 go earliest and lowest first, or latest and highest first if newest_first (LIFO). Only pieces of the same original lot are left
+# tied: they have the same acquisition time and cost per coin, so their order doesn't change any amount, only which piece a report names.
+# With every method they are taken:
+# 3. by the time they arrived in their wallet, earliest first;
+# 4. then in the order RP2 created them: it numbers them -1, -2, ... (their row), so -row is that order (for an input lot it's just a
+#    unique number: an input lot is never tied with another lot here).
+# In universal application every lot is its own original lot, so the order is the one of RP2 1.7.2: the feature, then the lot's timestamp,
+# then its row. Example: lots A (row 3) and B (row 4) bought at the same instant and price. HIFO takes A first, and so does per-wallet
+# application after the switch, when a wallet holds a piece of each (rows -1 and -2): before, it took B first, because -2 sorts first.
+def get_lot_sort_key(feature: RP2Decimal, lot: InTransaction, newest_first: bool = False) -> FeatureSortKey:
+    sign: int = -1 if newest_first else 1
+    original_lot: InTransaction = lot.original_lot
+    return FeatureSortKey(
+        feature=feature,
+        acquisition_timestamp=sign * lot.cost_basis_timestamp.timestamp(),
+        original_row=sign * original_lot.row,
+        arrival_timestamp=lot.timestamp.timestamp(),
+        creation_order=-lot.row,
+    )
+
+
+# The cost basis per unit of a lot, the feature of the basis methods (hifo_basis and lofo_basis): fiat_in_with_fee / crypto_in of its
+# original lot, the cost basis that gains and losses use, with purchase fees and an explicit fiat_in_with_fee of the input. A derived lot
+# has a share of the values of its original lot (see InTransaction.create_derived_lot()), so the original lot gives the same cost per unit
+# without the rounding of the share. Example: 2 coins bought at $100 each with a $100 fee cost $150 per coin, also for 0.5 coins of them
+# that a transfer moved to another wallet.
+def get_cost_basis_per_unit(lot: InTransaction) -> RP2Decimal:
+    original_lot: InTransaction = lot.original_lot
+    return original_lot.fiat_in_with_fee / original_lot.crypto_in
 
 
 class AbstractAccountingMethodIterator:
@@ -71,7 +128,7 @@ class ChronologicalAccountingMethodIterator(AbstractAccountingMethodIterator):
 
 
 class FeatureBasedAccountingMethodIterator(AbstractAccountingMethodIterator):
-    def __init__(self, acquired_lot_heap: List[Tuple[AcquiredLotSortKey, InTransaction]]) -> None:
+    def __init__(self, acquired_lot_heap: List[Tuple[LotSortKey, InTransaction]]) -> None:
         self.__acquired_lot_heap = acquired_lot_heap
 
     def __next__(self) -> InTransaction:
@@ -136,12 +193,6 @@ class AbstractAcquiredLotCandidates:
     def clear_partial_amount(self, acquired_lot: InTransaction) -> None:
         self.set_partial_amount(acquired_lot, ZERO)
 
-    # Reset partial amounts to their original values and from index to zero.
-    def reset_partial_amounts(self, accounting_method: "AbstractAccountingMethod", original_partial_amounts: Dict[InTransaction, RP2Decimal]) -> None:  # pylint: disable=unused-argument
-        for current_transaction, original_partial_amount in original_partial_amounts.items():
-            self.set_partial_amount(current_transaction, original_partial_amount)
-        self.set_from_index(0)
-
     def __iter__(self) -> AbstractAccountingMethodIterator:
         return self._accounting_method._create_accounting_method_iterator(self)
 
@@ -170,7 +221,7 @@ class FeatureBasedAcquiredLotCandidates(AbstractAcquiredLotCandidates):
         super().__init__(accounting_method, acquired_lot_list, acquired_lot_2_partial_amount)
         if not isinstance(accounting_method, AbstractFeatureBasedAccountingMethod):
             raise RP2TypeError(f"Internal error: accounting_method is not of type AbstractFeatureBasedAccountingMethod, but of type {type(accounting_method)}")
-        self.__acquired_lot_heap: List[Tuple[AcquiredLotSortKey, InTransaction]] = []
+        self.__acquired_lot_heap: List[Tuple[LotSortKey, InTransaction]] = []
 
     def set_to_index(self, to_index: int) -> None:
         # Control how far to advance the iterator, caller is responsible for updating
@@ -180,7 +231,7 @@ class FeatureBasedAcquiredLotCandidates(AbstractAcquiredLotCandidates):
         super().set_to_index(to_index)
 
     @property
-    def acquired_lot_heap(self) -> List[Tuple[AcquiredLotSortKey, InTransaction]]:
+    def acquired_lot_heap(self) -> List[Tuple[LotSortKey, InTransaction]]:
         return self.__acquired_lot_heap
 
     # CAUTION:
@@ -190,13 +241,6 @@ class FeatureBasedAcquiredLotCandidates(AbstractAcquiredLotCandidates):
         super().add_acquired_lot(acquired_lot)
         accounting_method = cast(AbstractFeatureBasedAccountingMethod, self.accounting_method)
         accounting_method.add_selected_lot_to_heap(self.__acquired_lot_heap, acquired_lot)
-
-    def reset_partial_amounts(self, accounting_method: "AbstractAccountingMethod", original_partial_amounts: Dict[InTransaction, RP2Decimal]) -> None:
-        if not isinstance(accounting_method, AbstractFeatureBasedAccountingMethod):
-            raise RP2TypeError(f"Internal error: accounting_method is not of type AbstractFeatureBasedAccountingMethod, but of type {type(accounting_method)}")
-        super().reset_partial_amounts(accounting_method, original_partial_amounts)
-        for current_transaction, _ in original_partial_amounts.items():
-            accounting_method.add_selected_lot_to_heap(self.__acquired_lot_heap, current_transaction)
 
 
 class AbstractAccountingMethod:
@@ -256,8 +300,14 @@ class AbstractChronologicalAccountingMethod(AbstractAccountingMethod):
             elif lot_candidates.get_partial_amount(acquired_lot) > ZERO:
                 acquired_lot_amount = lot_candidates.get_partial_amount(acquired_lot)
             else:
-                # The acquired lot has zero partial amount, so we can advance our start offset
-                lot_candidates.set_from_index(lot_candidates.from_index + 1)
+                # The acquired lot has no coins left: it's skipped. If it's the first lot of the candidates (at from_index), the candidates can
+                # start after it, since a lot never gets coins back. With OLDER_TO_NEWER (FIFO) the exhausted lots are always the first ones, so
+                # each one moves from_index. With NEWER_TO_OLDER they can be anywhere: e.g. with lots 1, 2 and 3 (oldest first), after lot 3 is
+                # used up the next search meets it first, while lot 1 is still at from_index with its coins. Before (R39 of the third review of
+                # eprbell/rp2#155, also in RP2 1.7.2), every exhausted lot moved from_index, so lot 1 was left out of the candidates and RP2
+                # stopped when it was needed.
+                if acquired_lot is lot_candidates.acquired_lot_list[lot_candidates.from_index]:
+                    lot_candidates.set_from_index(lot_candidates.from_index + 1)
                 continue
 
             selected_acquired_lot_amount = acquired_lot_amount
@@ -276,11 +326,11 @@ class AbstractFeatureBasedAccountingMethod(AbstractAccountingMethod):
     ) -> FeatureBasedAcquiredLotCandidates:
         return FeatureBasedAcquiredLotCandidates(self, acquired_lot_list, acquired_lot_2_partial_amount)
 
-    def add_selected_lot_to_heap(self, heap: List[Tuple[AcquiredLotSortKey, InTransaction]], lot: InTransaction) -> None:
+    def add_selected_lot_to_heap(self, heap: List[Tuple[LotSortKey, InTransaction]], lot: InTransaction) -> None:
         heap_item = (self.sort_key(lot), lot)
         heappush(heap, heap_item)
 
-    def sort_key(self, lot: InTransaction) -> AcquiredLotSortKey:
+    def sort_key(self, lot: InTransaction) -> LotSortKey:
         raise NotImplementedError("Abstract function")
 
     def _create_accounting_method_iterator(self, lot_candidates: AbstractAcquiredLotCandidates) -> FeatureBasedAccountingMethodIterator:
@@ -316,7 +366,6 @@ class AbstractFeatureBasedAccountingMethod(AbstractAccountingMethod):
 
         if selected_acquired_lot_amount > ZERO and selected_acquired_lot:
             lot_candidates.clear_partial_amount(selected_acquired_lot)
-            if selected_acquired_lot_amount > taxable_event_amount:
-                self.add_selected_lot_to_heap(lot_candidates.acquired_lot_heap, selected_acquired_lot)
+            self.add_selected_lot_to_heap(lot_candidates.acquired_lot_heap, selected_acquired_lot)
             return AcquiredLotAndAmount(acquired_lot=selected_acquired_lot, amount=selected_acquired_lot_amount)
         return None

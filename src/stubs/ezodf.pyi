@@ -22,3 +22,10 @@ class Table:
 
 def opendoc(filename: str) -> PackagedDocument: ...
 def newdoc(doctype: str, filename: str, template: Optional[str]) -> PackagedDocument: ...
+
+# The process-wide cache of the tables that ezodf wraps (the ezodf.wrapcache module): clear() releases all of them (see
+# release_ezodf_documents() in tests/ods_diff.py).
+class _WrapCache:
+    def clear(self) -> None: ...
+
+wrapcache: _WrapCache

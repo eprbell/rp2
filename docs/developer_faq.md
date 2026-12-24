@@ -18,7 +18,7 @@
 * **[General Questions](#general-questions)**
   * [What are the Contribution Guidelines?](#what-are-the-contribution-guidelines)
   * [What are the Design Guidelines?](#what-are-the-design-guidelines)
-  * [What is the Best Way to Get Started on RP2 Development?](#what-is-the-best-way-to-get-started-on-rpd-development)
+  * [What is the Best Way to Get Started on RP2 Development?](#what-is-the-best-way-to-get-started-on-rp2-development)
   * [How to Develop a RP2 Report Generator Plugin?](#how-to-develop-a-rp2-report-generator-plugin)
   * [How to Develop a RP2 Accounting Method Plugin?](#how-to-develop-a-rp2-accounting-method-plugin)
   * [How to Develop a RP2 Country Plugin?](#how-to-develop-a-rp2-country-plugin)

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rp2 1.0.6\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2024-06-17 06:28+0100\n"
+"POT-Creation-Date: 2026-12-23 07:13+0000\n"
 "PO-Revision-Date: 2022-08-10 19:04-0700\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: kl\n"
@@ -16,7 +16,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.15.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 msgid "<Crypto> In-Out"
 msgstr "__test_<Crypto> In-Out"
@@ -29,6 +29,9 @@ msgstr "__test_Account Balances"
 
 msgid "Accounting Method"
 msgstr "__test_Accounting Method"
+
+msgid "Accounting method that sorts the unused lots (e.g. FIFO: oldest first)"
+msgstr ""
 
 msgid "Acquired"
 msgstr "__test_Acquired"
@@ -54,17 +57,52 @@ msgstr "__test_Acquired Lot Spot Price"
 msgid "Acquired Lot Timestamp"
 msgstr "__test_Acquired Lot Timestamp"
 
+#, python-brace-format
 msgid "Acquired Lot {}"
 msgstr "__test_Acquired Lot {}"
 
+#, python-brace-format
 msgid "Acquired Lot {} Amount Fraction"
 msgstr "__test_Acquired Lot {} Amount Fraction"
 
+#, python-brace-format
 msgid "Acquired Lot {} Cost Basis"
 msgstr "__test_Acquired Lot {} Cost Basis"
 
+#, python-brace-format
 msgid "Acquired Lot {} Fee Fraction"
 msgstr "__test_Acquired Lot {} Fee Fraction"
+
+msgid "Acquisition"
+msgstr ""
+
+msgid "Acquisition Date"
+msgstr ""
+
+msgid "Allocated"
+msgstr ""
+
+msgid "Allocated Crypto"
+msgstr ""
+
+msgid "Allocated Crypto * Per Unit Cost Basis"
+msgstr ""
+
+#, python-brace-format
+msgid "Allocated Crypto / {} Allocated Cost Basis"
+msgstr ""
+
+msgid "Allocated Lot Pieces"
+msgstr ""
+
+msgid "Allocation"
+msgstr ""
+
+msgid "Allocation Fields"
+msgstr ""
+
+msgid "Allocation Method"
+msgstr ""
 
 msgid "Amount"
 msgstr "__test_Amount"
@@ -86,6 +124,12 @@ msgstr "__test_Asset Price Lookup Table"
 
 msgid "Asset holder"
 msgstr "__test_Asset holder"
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Automatic if only one wallet held units at the switch (they all go to it), Configured otherwise"
+msgstr ""
 
 msgid "Average Price"
 msgstr "__test_Average Price"
@@ -135,11 +179,26 @@ msgstr "__test_Computed balances of all accounts. Useful to double-check that th
 msgid "Computed gain and loss for the given cryptocurrency, organized by year and capital gains type (LONG or SHORT)"
 msgstr "__test_Computed gain and loss for the given cryptocurrency, organized by year and capital gains type (LONG or SHORT)"
 
+msgid "Configuration field the method comes from: a name ending with .<asset> is an override for the asset"
+msgstr ""
+
+msgid "Configuration field the wallet order comes from: a name ending with .<asset> is an override for the asset"
+msgstr ""
+
+msgid "Configured"
+msgstr ""
+
 msgid "Cost Basis"
 msgstr "__test_Cost Basis"
 
 msgid "Cost Basis Weight %"
 msgstr "__test_Cost Basis Weight %"
+
+msgid "Cost basis per unit of the lot, purchase fee included"
+msgstr ""
+
+msgid "Cost basis per unit of the source lot"
+msgstr ""
 
 msgid "Crypto"
 msgstr "__test_Crypto"
@@ -195,6 +254,9 @@ msgstr "__test_Crypto amount for the given taxable event fraction"
 msgid "Crypto value of the fees"
 msgstr "__test_Crypto value of the fees"
 
+msgid "Date"
+msgstr ""
+
 msgid "Description"
 msgstr "__test_Description"
 
@@ -219,6 +281,9 @@ msgstr "__test_EARN (crypto earned through interest, etc.), GIFT (crypto given),
 msgid "ENTER PRICES ON INPUT TAB"
 msgstr "__test_ENTER PRICES ON INPUT TAB"
 
+msgid "Each piece keeps the per-unit cost basis and the acquisition date of its lot. The report shows the allocation made at the switch: later transactions don't change it"
+msgstr ""
+
 msgid "English description of this in-transaction fraction"
 msgstr "__test_English description of this in-transaction fraction"
 
@@ -230,6 +295,9 @@ msgstr "__test_Event"
 
 msgid "Exchange"
 msgstr "__test_Exchange"
+
+msgid "Exchange / Holder"
+msgstr ""
 
 msgid "Exchange account or wallet owner"
 msgstr "__test_Exchange account or wallet owner"
@@ -248,6 +316,9 @@ msgstr "__test_Exchange or wallet where balance is held (Asset - Exchange tab on
 
 msgid "Fee Fraction"
 msgstr "__test_Fee Fraction"
+
+msgid "Field"
+msgstr ""
 
 msgid "Fill in Asset Prices in the Input Tab for calculations"
 msgstr "__test_Fill in Asset Prices in the Input Tab for calculations"
@@ -324,6 +395,15 @@ msgstr "__test_How much of the given cryptocurrency was received with the transa
 msgid "How much of the given cryptocurrency was sent with the transaction"
 msgstr "__test_How much of the given cryptocurrency was sent with the transaction"
 
+msgid "How the cost basis of the units held at the switch to per-wallet application was assigned to the wallets that held them"
+msgstr ""
+
+msgid "How the lot was acquired (e.g. BUY)"
+msgstr ""
+
+msgid "ID"
+msgstr ""
+
 msgid "In"
 msgstr "__test_In"
 
@@ -345,6 +425,9 @@ msgstr "__test_Input"
 msgid "Input Price"
 msgstr "__test_Input Price"
 
+msgid "Instant"
+msgstr ""
+
 msgid "Intra-Flow Detail"
 msgstr "__test_Intra-Flow Detail"
 
@@ -360,8 +443,23 @@ msgstr "__test_Legend"
 msgid "Looked up from the Input tab for the given asset"
 msgstr "__test_Looked up from the Input tab for the given asset"
 
+msgid "Lot"
+msgstr ""
+
+msgid "Lot Crypto"
+msgstr ""
+
+msgid "Lot Pieces"
+msgstr ""
+
 msgid "Lots that have been sent or sold, according to the order defined by the Accounting Method (see General section)"
 msgstr "__test_Lots that have been sent or sold, according to the order defined by the Accounting Method (see General section)"
+
+msgid "Method"
+msgstr ""
+
+msgid "Method Field"
+msgstr ""
 
 msgid "Movements across accounts without increasing/decreasing total value of crypto owned. The amount transferred is non-taxable but the transfer fee is considered a crypto sale and it is a taxable event"
 msgstr "__test_Movements across accounts without increasing/decreasing total value of crypto owned. The amount transferred is non-taxable but the transfer fee is considered a crypto sale and it is a taxable event"
@@ -381,6 +479,9 @@ msgstr "__test_No Fee"
 msgid "Notes"
 msgstr "__test_Notes"
 
+msgid "Number of pieces of unused lots allocated to the wallet (Allocation tab)"
+msgstr ""
+
 msgid "Open Positions / Unrealized Gains"
 msgstr "__test_Open Positions / Unrealized Gains"
 
@@ -389,6 +490,27 @@ msgstr "__test_Open Positions by Asset"
 
 msgid "Open Positions by Asset and Exchange"
 msgstr "__test_Open Positions by Asset and Exchange"
+
+msgid "Opening"
+msgstr ""
+
+msgid "Opening Allocation"
+msgstr ""
+
+msgid "Opening Allocation Summary"
+msgstr ""
+
+msgid "Opening Balance"
+msgstr ""
+
+msgid "Order"
+msgstr ""
+
+msgid "Order in which the wallets are filled, as <exchange>/<holder>"
+msgstr ""
+
+msgid "Original acquisition date of the lot, in the time zone of the configuration file"
+msgstr ""
 
 msgid "Out-Flow Detail"
 msgstr "__test_Out-Flow Detail"
@@ -399,6 +521,7 @@ msgstr "__test_Owner of the exchange account or wallet from which the transfer o
 msgid "Owner of the exchange account or wallet to which the transfer of crypto occurred"
 msgstr "__test_Owner of the exchange account or wallet to which the transfer of crypto occurred"
 
+#, python-brace-format
 msgid "Paid Per 1 {}"
 msgstr "__test_Paid Per 1 {}"
 
@@ -411,8 +534,20 @@ msgstr "__test_Percentage of the in-transaction"
 msgid "Percentage of the taxable event"
 msgstr "__test_Percentage of the taxable event"
 
+msgid "Pieces"
+msgstr ""
+
+msgid "Position of the lot in the order of the allocation method"
+msgstr ""
+
+msgid "Position of the wallet in the wallet order (empty if it isn't in the order: it held nothing at the switch)"
+msgstr ""
+
 msgid "Price"
 msgstr "__test_Price"
+
+msgid "Price per unit when the lot was acquired (HIFO and LOFO sort the lots by it)"
+msgstr ""
 
 msgid "Received"
 msgstr "__test_Received"
@@ -422,6 +557,9 @@ msgstr "__test_Received Balance"
 
 msgid "Report Fields"
 msgstr "__test_Report Fields"
+
+msgid "Row"
+msgstr ""
 
 msgid "Running Sum"
 msgstr "__test_Running Sum"
@@ -453,24 +591,34 @@ msgstr "__test_Sent/Sold"
 msgid "Sheet Types"
 msgstr "__test_Sheet Types"
 
+#, python-brace-format
 msgid "Size of investment relative to other assets for cost basis ({} Unrealized Cost Basis divided by the sum of all assets' {} Unrealized Cost Basis)"
 msgstr "__test_Size of investment relative to other assets for cost basis ({} Unrealized Cost Basis divided by the sum of all assets' {} Unrealized Cost Basis)"
 
 msgid "Size of investment relative to the portfolio's unrealized value (Unrealized Value divided by sum of all assets' Unrealized Values)"
 msgstr "__test_Size of investment relative to the portfolio's unrealized value (Unrealized Value divided by sum of all assets' Unrealized Values)"
 
+msgid "Source lot of the piece (see the Unused Lots tab)"
+msgstr ""
+
 msgid "Spot Price"
 msgstr "__test_Spot Price"
 
+msgid "Start of per-wallet application: midnight at the start of January 1st of the first per-wallet year, in the time zone of the configuration file"
+msgstr ""
+
+#, python-brace-format
 msgid "Sum of all capital gains in {} for transactions of the given capital gains type"
 msgstr "__test_Sum of all capital gains in {} for transactions of the given capital gains type"
 
+#, python-brace-format
 msgid "Sum of all cost bases in {} for transactions of the given capital gains type"
 msgstr "__test_Sum of all cost bases in {} for transactions of the given capital gains type"
 
 msgid "Sum of all taxable events in crypto for transactions of the given capital gains type"
 msgstr "__test_Sum of all taxable events in crypto for transactions of the given capital gains type"
 
+#, python-brace-format
 msgid "Sum of all taxable events in {} for transactions of the given capital gains type"
 msgstr "__test_Sum of all taxable events in {} for transactions of the given capital gains type"
 
@@ -483,8 +631,17 @@ msgstr "__test_Sum of fiat cost to acquire the balance of crypto based on in-flo
 msgid "Summary"
 msgstr "__test_Summary"
 
+msgid "Summary Fields"
+msgstr ""
+
 msgid "Summary year"
 msgstr "__test_Summary year"
+
+msgid "Switch"
+msgstr ""
+
+msgid "Switch Instant"
+msgstr ""
 
 msgid "Table Types"
 msgstr "__test_Table Types"
@@ -510,20 +667,37 @@ msgstr "__test_Taxable Event Spot Price"
 msgid "Taxable Event Timestamp"
 msgstr "__test_Taxable Event Timestamp"
 
+#, python-brace-format
 msgid "Taxable Event {}"
 msgstr "__test_Taxable Event {}"
 
+#, python-brace-format
 msgid "Taxable Event {} Amount Fraction"
 msgstr "__test_Taxable Event {} Amount Fraction"
 
 msgid "Taxable Total"
 msgstr "__test_Taxable Total"
 
+msgid "The lot in the input file: its unique_id and its row in the sheet of the asset"
+msgstr ""
+
+msgid "The lots not yet sold under universal application (unused basis) are sorted with the allocation method and assigned to the wallets in the wallet order, each wallet up to the units it held at the switch: a lot can be split across wallets"
+msgstr ""
+
+msgid "The timezone field of the country section of the configuration file: all dates are computed in it"
+msgstr ""
+
+msgid "The wallet"
+msgstr ""
+
 msgid "This file contains two versions of the same report. One version is grouped by Asset, the other by Asset and Exchange (or wallet)"
 msgstr "__test_This file contains two versions of the same report. One version is grouped by Asset, the other by Asset and Exchange (or wallet)"
 
 msgid "This report leverages the details of your transactions to give you a snapshot of the value of your unsold holdings"
 msgstr "__test_This report leverages the details of your transactions to give you a snapshot of the value of your unsold holdings"
+
+msgid "Time Zone"
+msgstr ""
 
 msgid "Time at which the in-transaction occurred"
 msgstr "__test_Time at which the in-transaction occurred"
@@ -579,8 +753,41 @@ msgstr "__test_USD"
 msgid "USD Total"
 msgstr "__test_USD Total"
 
+msgid "Unique"
+msgstr ""
+
+msgid "Unique ID / Input Row"
+msgstr ""
+
+msgid "Unique ID / Input Row / Acquisition Date"
+msgstr ""
+
 msgid "Unique Id"
 msgstr "__test_Unique Id"
+
+msgid "Units and cost basis allocated to the wallet: the units match its opening balance"
+msgstr ""
+
+msgid "Units and cost basis of the allocated pieces (Allocation tab): they match the unused lots"
+msgstr ""
+
+msgid "Units and cost basis of the unused lots (Unused Lots tab)"
+msgstr ""
+
+msgid "Units held by the wallet at the switch"
+msgstr ""
+
+msgid "Units held by the wallets at the switch, from the transactions before it (Wallets tab): they match the allocated units"
+msgstr ""
+
+msgid "Units of the lot"
+msgstr ""
+
+msgid "Units of the lot not disposed of under universal application before the switch"
+msgstr ""
+
+msgid "Units of the piece"
+msgstr ""
 
 msgid "Unrealized G/L of"
 msgstr "__test_Unrealized G/L of"
@@ -590,6 +797,25 @@ msgstr "__test_Unrealized G/L of Total Cost Basis %"
 
 msgid "Unrealized Value - Unrealized Cost Basis"
 msgstr "__test_Unrealized Value - Unrealized Cost Basis"
+
+msgid "Unused"
+msgstr ""
+
+msgid "Unused Crypto"
+msgstr ""
+
+msgid "Unused Crypto * Per Unit Cost Basis"
+msgstr ""
+
+#, python-brace-format
+msgid "Unused Crypto / {} Unused Cost Basis"
+msgstr ""
+
+msgid "Unused Lots Fields"
+msgstr ""
+
+msgid "Unused Lots at the Switch"
+msgstr ""
 
 msgid "Value"
 msgstr "__test_Value"
@@ -605,6 +831,27 @@ msgstr "__test_Value of 1 unit of the given cryptocurrency at the time the taxab
 
 msgid "Value of 1 unit of the given cryptocurrency at the time the transaction occurred"
 msgstr "__test_Value of 1 unit of the given cryptocurrency at the time the transaction occurred"
+
+msgid "Wallet"
+msgstr ""
+
+msgid "Wallet Order"
+msgstr ""
+
+msgid "Wallet Order Field"
+msgstr ""
+
+msgid "Wallet the piece was allocated to"
+msgstr ""
+
+msgid "Wallet where the lot was acquired (the allocation can assign it to other wallets)"
+msgstr ""
+
+msgid "Wallets Fields"
+msgstr ""
+
+msgid "Wallets at the Switch"
+msgstr ""
 
 msgid "Weight %"
 msgstr "__test_Weight %"
@@ -636,6 +883,10 @@ msgstr "__test_airdrop"
 msgid "buy"
 msgstr "__test_buy"
 
+#, python-brace-format
+msgid "crypto fee of {}"
+msgstr ""
+
 msgid "donate"
 msgstr "__test_donate"
 
@@ -654,11 +905,18 @@ msgstr "__test_income"
 msgid "interest"
 msgstr "__test_interest"
 
+msgid "lost"
+msgstr ""
+
 msgid "mining"
 msgstr "__test_mining"
 
 msgid "move"
 msgstr "__test_move"
+
+#, python-brace-format
+msgid "row {} of the {} input sheet"
+msgstr ""
 
 msgid "sell"
 msgstr "__test_sell"
@@ -669,90 +927,151 @@ msgstr "__test_staking"
 msgid "wages"
 msgstr "__test_wages"
 
+#, python-brace-format
 msgid "{}"
 msgstr "__test_{}"
 
+#, python-brace-format
+msgid "{} Allocated"
+msgstr ""
+
+#, python-brace-format
+msgid "{} Allocated Cost Basis"
+msgstr ""
+
+#, python-brace-format
 msgid "{} Fee"
 msgstr "__test_{} Fee"
 
+#, python-brace-format
 msgid "{} In"
 msgstr "__test_{} In"
 
+#, python-brace-format
 msgid "{} In No Fee"
 msgstr "__test_{} In No Fee"
 
+#, python-brace-format
 msgid "{} In With Fee"
 msgstr "__test_{} In With Fee"
 
+#, python-brace-format
 msgid "{} In-Out"
 msgstr "__test_{} In-Out"
 
+#, python-brace-format
 msgid "{} Out"
 msgstr "__test_{} Out"
 
+#, python-brace-format
 msgid "{} Per Unit"
 msgstr "__test_{} Per Unit"
 
+#, python-brace-format
 msgid "{} Per Unit Cost Basis"
 msgstr "__test_{} Per Unit Cost Basis"
 
+#, python-brace-format
 msgid "{} Per Unit Input Price"
 msgstr "__test_{} Per Unit Input Price"
 
+#, python-brace-format
+msgid "{} Spot"
+msgstr ""
+
+#, python-brace-format
+msgid "{} Spot Price"
+msgstr ""
+
+#, python-brace-format
 msgid "{} Tax"
 msgstr "__test_{} Tax"
 
+#, python-brace-format
 msgid "{} Taxable Total"
 msgstr "__test_{} Taxable Total"
 
+#, python-brace-format
 msgid "{} Total"
 msgstr "__test_{} Total"
 
+#, python-brace-format
 msgid "{} Total Cost Basis"
 msgstr "__test_{} Total Cost Basis"
 
+#, python-brace-format
 msgid "{} Unrealized"
 msgstr "__test_{} Unrealized"
 
+#, python-brace-format
 msgid "{} Unrealized Cost Basis"
 msgstr "__test_{} Unrealized Cost Basis"
 
+#, python-brace-format
 msgid "{} Unrealized Gain / Loss"
 msgstr "__test_{} Unrealized Gain / Loss"
 
+#, python-brace-format
 msgid "{} Unrealized Gain / Loss %"
 msgstr "__test_{} Unrealized Gain / Loss %"
 
+#, python-brace-format
 msgid "{} Unrealized Value"
 msgstr "__test_{} Unrealized Value"
 
+#, python-brace-format
 msgid "{} Unrealized Value Weight %"
 msgstr "__test_{} Unrealized Value Weight %"
 
+#, python-brace-format
+msgid "{} Unused"
+msgstr ""
+
+#, python-brace-format
+msgid "{} Unused Cost Basis"
+msgstr ""
+
+#, python-brace-format
 msgid "{} amount of this in-transaction fraction"
 msgstr "__test_{} amount of this in-transaction fraction"
 
+#, python-brace-format
 msgid "{} amount of this taxable event fraction"
 msgstr "__test_{} amount of this taxable event fraction"
 
+#, python-brace-format
 msgid "{} cost basis of this in-transaction fraction"
 msgstr "__test_{} cost basis of this in-transaction fraction"
 
+#, python-brace-format
 msgid "{} fee of this in-transaction fraction"
 msgstr "__test_{} fee of this in-transaction fraction"
 
+#, python-brace-format
+msgid "{} of the lot in {}"
+msgstr ""
+
+#, python-brace-format
+msgid "{} of the transfer in {}"
+msgstr ""
+
+#, python-brace-format
 msgid "{} value of the fees"
 msgstr "__test_{} value of the fees"
 
+#, python-brace-format
 msgid "{} value of the transaction with fees"
 msgstr "__test_{} value of the transaction with fees"
 
+#, python-brace-format
 msgid "{} value of the transaction without fees"
 msgstr "__test_{} value of the transaction without fees"
 
+#, python-brace-format
 msgid "{}_Summary"
 msgstr "__test_{}_Summary"
 
+#, python-brace-format
 msgid "{}_{}"
 msgstr "__test_{}_{}"
 
@@ -764,4 +1083,3 @@ msgstr "__test_{}_{}"
 
 #~ msgid "US dollar value of the fees"
 #~ msgstr "__test_US dollar value of the fees"
-

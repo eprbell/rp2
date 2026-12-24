@@ -13,9 +13,11 @@
 # limitations under the License.
 
 import inspect
+import re
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Pattern, Tuple
 
 import ezodf
 
@@ -24,6 +26,7 @@ from rp2.configuration import MAX_DATE, MIN_DATE, Configuration
 from rp2.entry_types import EntrySetType, TransactionType
 from rp2.in_transaction import InTransaction
 from rp2.input_data import InputData
+from rp2.input_rounding import INPUT_DECIMALS, CellUnits, UnitCorrection, get_unit_corrections
 from rp2.intra_transaction import IntraTransaction
 from rp2.logger import LOGGER
 from rp2.out_transaction import OutTransaction
@@ -32,6 +35,27 @@ from rp2.rp2_error import RP2Error, RP2RuntimeError, RP2ValueError
 from rp2.transaction_set import TransactionSet
 
 _TABLE_END: str = "TABLE END"
+
+# The fields of each table that are numbers in every transaction (the amounts and the price): in the header row their cells are the names of
+# the columns instead (e.g. "Crypto In"), so a number there shows that the row is a transaction (see _get_number_fields()).
+_TABLE_2_NUMBER_FIELDS: Dict[EntrySetType, Tuple[str, ...]] = {
+    EntrySetType.IN: ("crypto_in", "spot_price"),
+    EntrySetType.OUT: ("crypto_out_no_fee", "crypto_fee", "spot_price"),
+    EntrySetType.INTRA: ("crypto_sent", "crypto_received", "spot_price"),
+}
+# Text that reads as a number: e.g. "-1", "0.5", "1E-11".
+_NUMBER_TEXT: Pattern[str] = re.compile(r"\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*")
+
+# How many transactions the log names, at most, when the parser corrects the rounding of their amounts.
+_MAX_LOGGED_NAMES: int = 5
+
+
+# A transaction that the parser created, with the arguments of its constructor and the units that the cells of its row have: if the rounding of
+# its amount is corrected, the parser creates it again (see _correct_rounding()).
+class _ReadTransaction(NamedTuple):
+    transaction: AbstractTransaction
+    arguments: Dict[str, Any]
+    cell_units: CellUnits
 
 
 def open_ods(configuration: Configuration, input_file_path: str) -> Any:
@@ -59,6 +83,7 @@ def parse_ods(configuration: Configuration, asset: str, input_file_handle: Any) 
     unfiltered_transaction_sets[EntrySetType.INTRA] = TransactionSet(configuration, "INTRA", asset, MIN_DATE, MAX_DATE)
 
     artificial_transaction_list: List[AbstractTransaction] = []
+    read_transactions: Dict[AbstractTransaction, _ReadTransaction] = {}
 
     current_table_type: Optional[EntrySetType] = None
     current_table_row_count: int = 0
@@ -108,21 +133,16 @@ def parse_ods(configuration: Configuration, asset: str, input_file_handle: Any) 
             # Table end
             current_table_type = None
         elif current_table_type is not None and current_table_row_count == 1:
-            # Header line: make sure it's not transaction data
-            try:
-                _create_transaction(configuration, current_table_type, i + 1, row_values)
-            except Exception:  # pylint: disable=broad-except  # nosec
-                # Couldn't create transaction as expected: this is a table header
-                # TODO: this could still be a transaction but with some bad fields that would  # pylint: disable=fixme
-                # cause an exception. In this case this logic would incorrectly assume it's a
-                # header. Can we do better in this case? Some heuristics testing field by
-                # field might help.
-                pass
-            else:
-                raise RP2ValueError(f"{asset}({i + 1}): Found data with no header")
+            # The header row: the row after the table name (see docs/input_files.md). It's a transaction instead, and the table has no header
+            # row, if it reads as one, or if its amounts or price are numbers (see _get_number_fields()): then RP2 stops, rather than skipping
+            # a transaction. Before, a row there that couldn't be read as a transaction was taken for the header and skipped without a message:
+            # e.g. in a table without a header row, a first transaction of type STAKING with a negative amount, or with a two-digit year.
+            _check_header_row(configuration, asset, current_table_type, i + 1, row_values)
         elif current_table_type is not None and current_table_row_count > 1:
             # Transaction line
-            _create_and_process_transaction(configuration, row_values, current_table_type, i + 1, unfiltered_transaction_sets, artificial_transaction_list)
+            _create_and_process_transaction(
+                configuration, row_values, current_table_type, i + 1, unfiltered_transaction_sets, artificial_transaction_list, read_transactions
+            )
         current_table_row_count += 1
 
     if current_table_type is not None:
@@ -140,13 +160,65 @@ def parse_ods(configuration: Configuration, asset: str, input_file_handle: Any) 
         else:
             raise RP2ValueError(f"Internal error: invalid transaction class: {transaction}")
 
-    return InputData(
+    input_data: InputData = InputData(
         asset,
         unfiltered_transaction_sets[EntrySetType.IN],
         unfiltered_transaction_sets[EntrySetType.OUT],
         unfiltered_transaction_sets[EntrySetType.INTRA],
         from_date=configuration.from_date,
         to_date=configuration.to_date,
+    )
+    return _correct_rounding(input_data, read_transactions)
+
+
+# The input data, in which the transactions that empty a wallet in the spreadsheet empty it for RP2 too: the parser creates them again with the
+# corrected rounding of their amounts (see input_rounding.py). Example: a transfer of 0.3580246791372 is read as 0.35802467913, which is all
+# that the wallet holds, instead of 0.35802467914.
+def _correct_rounding(input_data: InputData, read_transactions: Dict[AbstractTransaction, _ReadTransaction]) -> InputData:
+    corrections: Dict[AbstractTransaction, UnitCorrection] = get_unit_corrections(
+        input_data, {transaction: read_transaction.cell_units for transaction, read_transaction in read_transactions.items()}
+    )
+    if corrections:
+        names: List[str] = [transaction.get_name() for transaction in corrections]
+        LOGGER.info(
+            "%s: RP2 reads amounts with %d decimals, and corrected the rounding of those that would take more than their wallet holds, or leave a "
+            "remainder in a wallet that they empty (by %s %s at most): %s",
+            input_data.asset,
+            INPUT_DECIMALS,
+            f"{max(abs(correction.taken) for correction in corrections.values()):f}",
+            input_data.asset,
+            ", ".join(names) if len(names) <= _MAX_LOGGED_NAMES else f"{', '.join(names[:_MAX_LOGGED_NAMES])} and {len(names) - _MAX_LOGGED_NAMES} more",
+        )
+    return input_data.replace_transactions(
+        {transaction: _create_corrected_transaction(read_transactions[transaction], correction) for transaction, correction in corrections.items()}
+    )
+
+
+# The transaction with the corrected amounts: those sent and received by a transfer, or the amount of an out-transaction and, if the
+# spreadsheet has it, its total with the fee.
+def _create_corrected_transaction(read_transaction: _ReadTransaction, correction: UnitCorrection) -> AbstractTransaction:
+    transaction: AbstractTransaction = read_transaction.transaction
+    name_2_change: Dict[str, RP2Decimal]
+    if isinstance(transaction, IntraTransaction):
+        name_2_change = {"crypto_sent": correction.taken, "crypto_received": correction.added}
+    elif transaction.transaction_type == TransactionType.FEE:
+        name_2_change = {"crypto_fee": correction.taken, "crypto_out_with_fee": correction.taken}
+    else:
+        name_2_change = {"crypto_out_no_fee": correction.taken, "crypto_out_with_fee": correction.taken}
+    arguments: Dict[str, Any] = dict(read_transaction.arguments)
+    for name, change in name_2_change.items():
+        if arguments.get(name) is not None:
+            arguments[name] += change
+    return type(transaction)(**arguments)
+
+
+# The note that the parser adds to an in-transaction with a crypto fee, which it splits into an in-transaction without crypto fee and a
+# fee-only out-transaction (see _create_and_process_transaction()). The treatment of withheld units removes both the note and the fee-only
+# out-transaction (see linked_exchange.py).
+def get_crypto_fee_note(crypto_fee: RP2Decimal, asset: str) -> str:
+    return (
+        f"This transaction has a crypto fee of {crypto_fee} {asset}, which is modeled with an artificial, fee-only out-transaction (look for it "
+        "among out-transactions)"
     )
 
 
@@ -157,8 +229,10 @@ def _create_and_process_transaction(
     internal_id: int,
     unfiltered_transaction_sets: Dict[EntrySetType, TransactionSet],
     artificial_transaction_list: List[AbstractTransaction],
+    read_transactions: Dict[AbstractTransaction, _ReadTransaction],
 ) -> None:
-    transaction: AbstractTransaction = _create_transaction(configuration, current_table_type, internal_id, row_values)
+    read_transaction: _ReadTransaction = _create_transaction(configuration, current_table_type, internal_id, row_values)
+    transaction: AbstractTransaction = read_transaction.transaction
 
     if isinstance(transaction, InTransaction) and transaction.is_crypto_fee_defined:
         # If an InTransaction has crypto fee defined it is split into two transactions:
@@ -167,51 +241,59 @@ def _create_and_process_transaction(
         # These two transactions correctly model the coin flow of a InTransaction with crypto fee > 0: their notes
         # fields are updated with a description of the above.
         notes: str = f"{transaction.notes}; " if transaction.notes else ""
-        notes = (
-            f"{notes}This transaction has a crypto fee of {transaction.crypto_fee} {transaction.asset}, "
-            "which is modeled with an artificial, fee-only out-transaction (look for it among out-transactions)"
-        )
+        notes = f"{notes}{get_crypto_fee_note(transaction.crypto_fee, transaction.asset)}"
 
-        unfiltered_transaction_sets[EntrySetType.IN].add_entry(
-            InTransaction(
-                configuration=configuration,
-                timestamp=f"{transaction.timestamp}",
-                asset=transaction.asset,
-                exchange=transaction.exchange,
-                holder=transaction.holder,
-                transaction_type=transaction.transaction_type.value,
-                spot_price=transaction.spot_price,
-                crypto_in=transaction.crypto_in,
-                crypto_fee=None,
-                fiat_in_no_fee=transaction.fiat_in_no_fee,
-                fiat_in_with_fee=transaction.fiat_in_with_fee,
-                fiat_fee=transaction.fiat_fee,
-                row=internal_id,
-                unique_id=transaction.unique_id,
-                notes=notes,
-            )
+        purchase: InTransaction = InTransaction(
+            configuration=configuration,
+            timestamp=f"{transaction.timestamp}",
+            asset=transaction.asset,
+            exchange=transaction.exchange,
+            holder=transaction.holder,
+            transaction_type=transaction.transaction_type.value,
+            spot_price=transaction.spot_price,
+            crypto_in=transaction.crypto_in,
+            crypto_fee=None,
+            fiat_in_no_fee=transaction.fiat_in_no_fee,
+            fiat_in_with_fee=transaction.fiat_in_with_fee,
+            fiat_fee=transaction.fiat_fee,
+            row=internal_id,
+            unique_id=transaction.unique_id,
+            notes=notes,
+            exchange_out_asset=transaction.exchange_link.asset if transaction.exchange_link else None,
+            exchange_out_unique_id=transaction.exchange_link.unique_id if transaction.exchange_link else None,
         )
-        artificial_transaction_list.append(
-            OutTransaction(
-                configuration=configuration,
-                timestamp=f"{transaction.timestamp}",
-                asset=transaction.asset,
-                exchange=transaction.exchange,
-                holder=transaction.holder,
-                transaction_type=TransactionType.FEE.value,
-                spot_price=transaction.spot_price,
-                crypto_out_no_fee=ZERO,
-                crypto_fee=transaction.crypto_fee,
-                row=configuration.get_new_artificial_id(),
-                unique_id=transaction.unique_id,
-                notes=(
-                    f"Artificial transaction modeling the crypto fee of {transaction.crypto_fee} {transaction.asset} "
-                    f"of the in-transaction that occurred on {transaction.timestamp} (look for it among in-transactions)"
-                ),
-            )
-        )
+        unfiltered_transaction_sets[EntrySetType.IN].add_entry(purchase)
+        fee_arguments: Dict[str, Any] = {
+            "configuration": configuration,
+            "timestamp": f"{transaction.timestamp}",
+            "asset": transaction.asset,
+            "exchange": transaction.exchange,
+            "holder": transaction.holder,
+            "transaction_type": TransactionType.FEE.value,
+            "spot_price": transaction.spot_price,
+            "crypto_out_no_fee": ZERO,
+            "crypto_fee": transaction.crypto_fee,
+            "row": configuration.get_new_artificial_id(),
+            "unique_id": transaction.unique_id,
+            "notes": (
+                f"Artificial transaction modeling the crypto fee of {transaction.crypto_fee} {transaction.asset} "
+                f"of the in-transaction that occurred on {transaction.timestamp} (look for it among in-transactions)"
+            ),
+            # The crypto fee of a purchase linked to an exchange is a fee paid to effect the exchange, and it carries the withholding of the
+            # purchase, if any: the broker withheld these units (see linked_exchange.py).
+            "exchange_out_asset": transaction.exchange_link.asset if transaction.exchange_link else None,
+            "exchange_out_unique_id": transaction.exchange_link.unique_id if transaction.exchange_link else None,
+            "withholding": transaction.withholding.value if transaction.withholding else None,
+            # The purchase, which names this out-transaction if it has no unique id (see OutTransaction.get_name()).
+            "crypto_fee_of": purchase,
+        }
+        fee: OutTransaction = OutTransaction(**fee_arguments)
+        artificial_transaction_list.append(fee)
+        read_transactions[purchase] = _ReadTransaction(purchase, read_transaction.arguments, read_transaction.cell_units._replace(taken=Decimal(0)))
+        read_transactions[fee] = _ReadTransaction(fee, fee_arguments, read_transaction.cell_units._replace(added=Decimal(0)))
     else:
         unfiltered_transaction_sets[current_table_type].add_entry(transaction)
+        read_transactions[transaction] = read_transaction
 
 
 # Returns all numeric parameters of the constructor: used in construction of __init__ argument pack to parse such parameters as decimals
@@ -254,8 +336,9 @@ def _process_constructor_argument_pack(
                 # It would be ideal to pass a string directly to the RP2Decimal constructor for maximum precision, but due to ezodf limitations we
                 # cannot get the string representation directly from the spreadsheet (see the comment on cell format inside parse_ods() for more
                 # detail), so at parse time we have to get the float value from the cell. Here we convert the float to string, which allows us to
-                # initialize a maximum-precision RP2Decimal (11 decimal digits is enough precision for millisats).
-                argument_pack[numeric_parameter] = RP2Decimal(f"{value:.11f}") if value is not None else None
+                # initialize a maximum-precision RP2Decimal (11 decimal digits is enough precision for millisats). The rounded amounts of a wallet
+                # that the spreadsheet empties may not add up to zero: input_rounding.py takes care of it.
+                argument_pack[numeric_parameter] = RP2Decimal(f"{value:.{INPUT_DECIMALS}f}") if value is not None else None
             except (ValueError, RP2Error) as exc:
                 raise RP2ValueError(f"Argument '{numeric_parameter}' has non-numeric value: {value}") from exc
 
@@ -267,23 +350,89 @@ def _create_transaction(
     entry_set_type: EntrySetType,
     internal_id: int,
     row_values: List[Any],
-) -> AbstractTransaction:
+) -> _ReadTransaction:
     transaction: AbstractTransaction
     EntrySetType.type_check("entry_set_type", entry_set_type)
     configuration.type_check_internal_id("internal_id", internal_id)
+    cells: Dict[str, Any]
     if entry_set_type == EntrySetType.IN:
-        argument_pack: Dict[str, Any] = configuration.get_in_table_constructor_argument_pack(row_values)
-        argument_pack = _process_constructor_argument_pack(configuration, argument_pack, internal_id, "InTransaction")
+        cells = configuration.get_in_table_constructor_argument_pack(row_values)
+        argument_pack: Dict[str, Any] = _process_constructor_argument_pack(configuration, dict(cells), internal_id, "InTransaction")
         transaction = InTransaction(**argument_pack)
     elif entry_set_type == EntrySetType.OUT:
-        argument_pack = configuration.get_out_table_constructor_argument_pack(row_values)
-        argument_pack = _process_constructor_argument_pack(configuration, argument_pack, internal_id, "OutTransaction")
+        cells = configuration.get_out_table_constructor_argument_pack(row_values)
+        argument_pack = _process_constructor_argument_pack(configuration, dict(cells), internal_id, "OutTransaction")
         transaction = OutTransaction(**argument_pack)
     elif entry_set_type == EntrySetType.INTRA:
-        argument_pack = configuration.get_intra_table_constructor_argument_pack(row_values)
-        argument_pack = _process_constructor_argument_pack(configuration, argument_pack, internal_id, "IntraTransaction")
+        cells = configuration.get_intra_table_constructor_argument_pack(row_values)
+        argument_pack = _process_constructor_argument_pack(configuration, dict(cells), internal_id, "IntraTransaction")
         transaction = IntraTransaction(**argument_pack)
-    return transaction
+    return _ReadTransaction(transaction, argument_pack, _get_cell_units(entry_set_type, cells))
+
+
+# The units that the cells of a transaction take from its wallet and add to a wallet (see CellUnits), not rounded: a cell holds a floating
+# point number, whose shortest text is the amount that the user sees (e.g. 0.3580246791372). The crypto fee of an in-transaction takes units:
+# the parser makes an out-transaction of it.
+def _get_cell_units(entry_set_type: EntrySetType, cells: Dict[str, Any]) -> CellUnits:
+    amounts: Dict[str, Decimal] = {name: Decimal(repr(float(value))) for name, value in cells.items() if name.startswith("crypto_") and value is not None}
+    if entry_set_type == EntrySetType.IN:
+        return CellUnits(taken=amounts.get("crypto_fee", Decimal(0)), added=amounts["crypto_in"])
+    if entry_set_type == EntrySetType.INTRA:
+        return CellUnits(taken=amounts["crypto_sent"], added=amounts["crypto_received"])
+    return CellUnits(taken=amounts.get("crypto_out_with_fee", amounts["crypto_out_no_fee"] + amounts["crypto_fee"]), added=Decimal(0))
+
+
+# Checks that the row after the name of a table (row_number, 1-based) is its header row, not a transaction (see parse_ods()). Example of the
+# error, for a table without a header row whose first transaction has a negative amount: "B1(2): Found data with no header: the row after
+# the table name must be the header row, but this row has numbers in crypto_in and spot_price, so it's a transaction: add the header row above
+# it. This row also has an error: ...".
+def _check_header_row(configuration: Configuration, asset: str, table_type: EntrySetType, row_number: int, row_values: List[Any]) -> None:
+    error: Optional[str] = None
+    try:
+        _create_transaction(configuration, table_type, row_number, row_values)
+    except Exception as exc:  # pylint: disable=broad-except
+        error = str(exc)
+    number_fields: List[str] = _get_number_fields(configuration, table_type, row_values)
+    if error is not None and not number_fields:
+        # The cells are names, as in a header row.
+        return
+    message: str = f"{asset}({row_number}): Found data with no header"
+    if number_fields:
+        message += (
+            f": the row after the table name must be the header row, but this row has numbers in {_get_list_text(number_fields)}, so it's a "
+            "transaction: add the header row above it"
+        )
+    if error is not None:
+        message += f". This row also has an error: {error}"
+    raise RP2ValueError(message)
+
+
+# A list of names as text: e.g. "a", "a and b", "a, b and c".
+def _get_list_text(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+# The fields of table_type that are numbers in every transaction (see _TABLE_2_NUMBER_FIELDS) and whose cells in row_values hold a number, or
+# text that reads as a number.
+def _get_number_fields(configuration: Configuration, table_type: EntrySetType, row_values: List[Any]) -> List[str]:
+    get_column_position: Callable[[str], int] = {
+        EntrySetType.IN: configuration.get_in_table_column_position,
+        EntrySetType.OUT: configuration.get_out_table_column_position,
+        EntrySetType.INTRA: configuration.get_intra_table_column_position,
+    }[table_type]
+    result: List[str] = []
+    for field in _TABLE_2_NUMBER_FIELDS[table_type]:
+        try:
+            position: int = get_column_position(field)
+        except RP2ValueError:
+            # The field has no column in the configuration.
+            continue
+        value: Any = row_values[position] if position < len(row_values) else None
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)) or (isinstance(value, str) and _NUMBER_TEXT.fullmatch(value)):
+            result.append(field)
+    return result
 
 
 def _get_entry_set_type(cell_value: str) -> Optional[EntrySetType]:

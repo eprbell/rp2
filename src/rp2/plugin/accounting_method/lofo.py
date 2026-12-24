@@ -12,14 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from rp2.abstract_accounting_method import (
-    AbstractFeatureBasedAccountingMethod,
-    AcquiredLotSortKey,
-)
+from rp2.abstract_accounting_method import AbstractFeatureBasedAccountingMethod, FeatureSortKey, get_lot_sort_key
 from rp2.in_transaction import InTransaction
 
 
-# LOFO (Lowest In, First Out) plugin. In this method the lot with lowest cost of purchase is the first to be used.
+# LOFO (Lowest In, First Out) plugin. It takes first the lot with the lowest spot_price (the price per unit of the input, which purchase
+# fees don't change), with the tie rule of get_lot_sort_key(): e.g. lots bought at the same price are taken oldest first.
 class AccountingMethod(AbstractFeatureBasedAccountingMethod):
-    def sort_key(self, lot: InTransaction) -> AcquiredLotSortKey:
-        return AcquiredLotSortKey(lot.spot_price, lot.timestamp.timestamp(), lot.row)
+    def sort_key(self, lot: InTransaction) -> FeatureSortKey:
+        return get_lot_sort_key(lot.spot_price, lot)

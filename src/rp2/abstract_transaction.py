@@ -13,13 +13,32 @@
 # limitations under the License.
 
 from datetime import datetime
-from typing import Callable, List, Optional
+from typing import Callable, List, NamedTuple, Optional
 
 from rp2.abstract_entry import AbstractEntry
 from rp2.configuration import Configuration
 from rp2.entry_types import TransactionType
 from rp2.rp2_decimal import RP2Decimal
 from rp2.rp2_error import RP2TypeError
+
+
+# The texts with which reports and messages name a transaction that has no unique id (see AbstractTransaction.get_name()), with {} for their
+# parts. The defaults are English, for the messages of RP2: reports pass texts in their language.
+class TransactionNameTexts(NamedTuple):
+    # A transaction of the input, by its row and the asset of its sheet: e.g. row 3 of the B1 input sheet.
+    input_row: str = "row {} of the {} input sheet"
+    # The out-transaction that RP2 creates for the crypto fee of a purchase (see ods_parser.py), by the name of the purchase: e.g. crypto fee of
+    # row 3 of the B1 input sheet.
+    crypto_fee: str = "crypto fee of {}"
+    # A lot that a transfer creates in the receiving wallet (see InTransaction.create_derived_lot()), by its number and the name of the
+    # transfer: e.g. -1 of the transfer in row 11 of the B1 input sheet.
+    lot_of_transfer: str = "{} of the transfer in {}"
+    # A piece of a lot that the switch to per-wallet application allocates to a wallet, by its number and the name of the lot: e.g. -5 of the
+    # lot in row 3 of the B1 input sheet.
+    lot_of_lot: str = "{} of the lot in {}"
+
+
+ENGLISH_NAME_TEXTS: TransactionNameTexts = TransactionNameTexts()
 
 
 class AbstractTransaction(AbstractEntry):
@@ -114,6 +133,15 @@ class AbstractTransaction(AbstractEntry):
     @property
     def notes(self) -> str:
         return self.__notes
+
+    # How reports and messages name the transaction, so that the user can find it in the input (C14 of the third review of eprbell/rp2#155):
+    # its unique id or, if it has none, its row in the input, with the given texts. Examples: i1, or row 3 of the B1 input sheet. Transactions
+    # that RP2 creates have no row in the input: they are named after the transaction they come from (see InTransaction.get_name() and
+    # OutTransaction.get_name()).
+    def get_name(self, texts: TransactionNameTexts = ENGLISH_NAME_TEXTS) -> str:
+        if self.unique_id:
+            return self.unique_id
+        return texts.input_row.format(self.row, self.asset)
 
     # Crypto amount that is taxed
     @property

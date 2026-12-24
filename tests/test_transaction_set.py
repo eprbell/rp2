@@ -170,46 +170,21 @@ class TestTransactionSet(unittest.TestCase):
         crypto_balance_changes: List[RP2Decimal] = [RP2Decimal(s) for s in ["2.2", "2.0002", "3.0002", "0", "0.0004"]]
         fiat_balance_changes: List[RP2Decimal] = [RP2Decimal(s) for s in ["1981.98", "2000.2", "3020.2", "0", "0.4"]]
 
+        # Each transaction of the set, in order, with its expected values at the same index of the lists above.
         count = 0
-        expected_transaction: AbstractTransaction
-        parent: AbstractTransaction
-        internal_id: str
-        transaction_type: TransactionType
-        fiat_taxable_amount: RP2Decimal
-        crypto_balance_change: RP2Decimal
-        fiat_balance_change: RP2Decimal
-        for (  # type: ignore
-            transaction,
-            expected_transaction,
-            parent,
-            internal_id,
-            timestamp,
-            transaction_type,
-            fiat_taxable_amount,
-            crypto_balance_change,
-            fiat_balance_change,
-        ) in zip(  # type: ignore
-            transaction_set,
-            transactions,
-            parents,
-            rows,
-            timestamps,
-            transaction_types,
-            fiat_taxable_amounts,
-            crypto_balance_changes,
-            fiat_balance_changes,
-        ):
-            row = int(internal_id)
-            self.assertEqual(transaction, expected_transaction)
-            self.assertEqual(transaction_set.get_parent(transaction), parent)
-            self.assertEqual(transaction.row, row)
+        for index, entry in enumerate(transaction_set):
+            transaction = cast(AbstractTransaction, entry)
+            internal_id = rows[index]
+            self.assertEqual(transaction, transactions[index])
+            self.assertEqual(transaction_set.get_parent(transaction), parents[index])
+            self.assertEqual(transaction.row, int(internal_id))
             self.assertEqual(transaction.internal_id, internal_id)
-            self.assertEqual(transaction.timestamp, parse(timestamp))
-            self.assertEqual(transaction.transaction_type, transaction_type)
+            self.assertEqual(transaction.timestamp, parse(timestamps[index]))
+            self.assertEqual(transaction.transaction_type, transaction_types[index])
             self.assertEqual(transaction.asset, "B1")
-            self.assertEqual(transaction.fiat_taxable_amount, fiat_taxable_amount)
-            self.assertEqual(transaction.crypto_balance_change, crypto_balance_change)
-            self.assertEqual(transaction.fiat_balance_change, fiat_balance_change)
+            self.assertEqual(transaction.fiat_taxable_amount, fiat_taxable_amounts[index])
+            self.assertEqual(transaction.crypto_balance_change, crypto_balance_changes[index])
+            self.assertEqual(transaction.fiat_balance_change, fiat_balance_changes[index])
             count += 1
         self.assertEqual(count, 5)
 

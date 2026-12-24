@@ -14,6 +14,7 @@
 
 from typing import Callable, List, Optional
 
+from rp2.abstract_country import TransferFeeTreatment
 from rp2.abstract_transaction import AbstractTransaction
 from rp2.configuration import Configuration
 from rp2.logger import LOGGER
@@ -159,8 +160,23 @@ class IntraTransaction(AbstractTransaction):
     def fiat_balance_change(self) -> RP2Decimal:
         return self.fiat_fee
 
+    # A transfer is taxable if it has a fee and the country treats transfer fees as disposals (see TransferFeeTreatment, the only treatment
+    # RP2 supports for now): the coins sent that don't arrive (crypto_fee) are disposed of, with a gain or loss, also when their fiat value
+    # rounds to zero with RP2Decimal's 13 decimals. Example: a fee of 0.004 coins of a token priced at $0.00000000001 is worth
+    # $0.00000000000004, which is zero for RP2Decimal: if these coins cost $400, their disposal is a $400 loss. A fee of fewer coins than
+    # RP2's precision is zero, whatever its value: e.g. 0.00000000000004 coins, worth $0.000000004 at $100,000. The transfer then has no fee,
+    # as for the spot price, which it doesn't need (see __init__()), and isn't taxable: both applications take lots only for amounts that
+    # aren't zero at 13 decimals, so it would be a taxable event without a gain or loss. Before (C16 of the third review of
+    # eprbell/rp2#155, also in RP2 1.7.2), it was. Only the Python API accepts such a fee (the input parser reads 11 decimals). A transfer
+    # without a fee is never taxable, whatever the country.
     def is_taxable(self) -> bool:
-        return self.fiat_fee > ZERO
+        if not self.crypto_fee > ZERO:
+            return False
+        country = self.configuration.country
+        treatment = country.get_transfer_fee_treatment()
+        if treatment is not TransferFeeTreatment.DISPOSAL:
+            raise RP2ValueError(f"Country '{country.country_iso_code}': unsupported transfer fee treatment {treatment}")
+        return True
 
     def is_earning(self) -> bool:
         return False

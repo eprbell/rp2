@@ -23,7 +23,7 @@ import ezodf
 
 from rp2.abstract_country import AbstractCountry
 from rp2.abstract_entry import AbstractEntry
-from rp2.abstract_transaction import AbstractTransaction
+from rp2.abstract_transaction import AbstractTransaction, TransactionNameTexts
 from rp2.balance import BalanceSet
 from rp2.computed_data import ComputedData, YearlyGainLoss
 from rp2.gain_loss import GainLoss
@@ -33,7 +33,7 @@ from rp2.intra_transaction import IntraTransaction
 from rp2.localization import _
 from rp2.logger import create_logger
 from rp2.out_transaction import OutTransaction
-from rp2.plugin.report.abstract_ods_generator import AbstractODSGenerator
+from rp2.plugin.report.abstract_ods_generator import AbstractODSGenerator, check_unique_sheet_names, get_asset_sheet_labels, get_row_hyperlink, get_sheet_name
 from rp2.rp2_decimal import ZERO, RP2Decimal
 from rp2.rp2_error import RP2TypeError
 from rp2.transaction_set import TransactionSet
@@ -67,8 +67,14 @@ class Generator(AbstractODSGenerator):
 
     TEMPLATE_SHEETS_TO_KEEP: Set[str] = {"__Summary"}
 
+    # The rows of the transactions in the In-Out sheet of the asset being generated, and the first row of each year in the Tax sheets: the
+    # targets of the hyperlinks. generate() and __generate_asset() give each report and each asset new maps: transactions are equal when they
+    # have the same internal id (their row in the input), which repeats from asset to asset, so a shared map would link a transaction that a
+    # date filter leaves out of the In-Out sheet to the row of another asset's (or another report's) transaction.
     __in_out_sheet_transaction_2_row: Dict[AbstractTransaction, int] = {}
     __tax_sheet_year_2_row: Dict[_AssetAndYear, int] = {}
+    # The label of each asset in the names of its sheets (see get_asset_sheet_labels()): generate() gives each report a new map.
+    __asset_2_sheet_label: Dict[str, str] = {}
 
     __legend: List[List[str]] = []
     __yearly_gain_loss_summary_header_names_row_1: List[str] = []
@@ -440,6 +446,14 @@ class Generator(AbstractODSGenerator):
             raise RP2TypeError(f"Parameter 'asset_to_computed_data' has non-Dict value {asset_to_computed_data}")
 
         self._setup_text_data(country)
+        self.__tax_sheet_year_2_row = {}
+        asset: str
+        computed_data: ComputedData
+        for asset in asset_to_computed_data:
+            if not isinstance(asset, str):
+                raise RP2TypeError(f"Parameter 'asset' has non-string value {asset}")
+        # The label of each asset in the names of its sheets, unique in the report (see get_asset_sheet_labels()).
+        self.__asset_2_sheet_label = get_asset_sheet_labels(asset_to_computed_data)
 
         template_path: str = self._get_template_path("rp2_full_report", country, generation_language)
 
@@ -456,8 +470,6 @@ class Generator(AbstractODSGenerator):
             from_date=from_date,
             to_date=to_date,
         )
-        asset: str
-        computed_data: ComputedData
 
         summary_sheet = output_file.sheets["Summary"]
         summary_row_index: int = self._fill_header(
@@ -468,24 +480,23 @@ class Generator(AbstractODSGenerator):
             0,
             0,
         )
-        for asset, computed_data in asset_to_computed_data.items():
-            if not isinstance(asset, str):
-                raise RP2TypeError(f"Parameter 'asset' has non-string value {asset}")
+        for computed_data in asset_to_computed_data.values():
             ComputedData.type_check("computed_data", computed_data)
             summary_row_index = self.__generate_asset(computed_data, output_file, summary_row_index)
 
         summary_sheet.name = _("Summary")
 
+        check_unique_sheet_names(output_file)
         output_file.save()
         LOGGER.info("Plugin '%s' output: %s", __name__, Path(output_file.docname).resolve())
 
-    @staticmethod
-    def get_in_out_sheet_name(asset: str) -> str:
-        return _("{} In-Out").format(asset)
+    # The names of the In-Out and Tax sheets of an asset, with the label of the asset (see get_asset_sheet_labels()): e.g. B 1 In-Out, or
+    # B 1 (2) In-Out for B'1 if the report also has B 1.
+    def get_in_out_sheet_name(self, asset: str) -> str:
+        return get_sheet_name(_("{} In-Out").format(self.__asset_2_sheet_label[asset]))
 
-    @staticmethod
-    def get_tax_sheet_name(asset: str) -> str:
-        return _("{} Tax").format(asset)
+    def get_tax_sheet_name(self, asset: str) -> str:
+        return get_sheet_name(_("{} Tax").format(self.__asset_2_sheet_label[asset]))
 
     def __get_number_of_rows_in_transaction_sheet(self, computed_data: ComputedData) -> int:
         return self.MIN_ROWS + computed_data.in_transaction_set.count + computed_data.out_transaction_set.count + computed_data.intra_transaction_set.count
@@ -512,6 +523,8 @@ class Generator(AbstractODSGenerator):
         if new_lines:
             summary_sheet.append_rows(new_lines)
 
+        # Only the rows of this asset's In-Out sheet (see __in_out_sheet_transaction_2_row).
+        self.__in_out_sheet_transaction_2_row = {}
         row_index: int = 0
         row_index = self.__generate_in_table(transaction_sheet, computed_data, row_index)
         row_index = self.__generate_out_table(transaction_sheet, computed_data, row_index + 2)
@@ -533,11 +546,11 @@ class Generator(AbstractODSGenerator):
             visual_style = "taxable_event"
             highlighted_style = "highlighted"
         if year == 0:
-            year = transaction.timestamp.year
-        if transaction.timestamp.year != year:
+            year = transaction.tax_year
+        if transaction.tax_year != year:
             visual_style = f"{visual_style}_border"
             highlighted_style = f"{highlighted_style}_border"
-            year = transaction.timestamp.year
+            year = transaction.tax_year
         return _TransactionVisualStyle(year, visual_style, highlighted_style)
 
     @staticmethod
@@ -565,7 +578,7 @@ class Generator(AbstractODSGenerator):
             highlighted_style: str
             transaction_visual_style: _TransactionVisualStyle = self.__get_transaction_visual_style(transaction, year)
             year = transaction_visual_style.year
-            border_style = self.__get_border_style(entry.timestamp.year, year)
+            border_style = self.__get_border_style(entry.tax_year, year)
             border_suffix = border_style.border_suffix
             visual_style = transaction_visual_style.visual_style
             highlighted_style = transaction_visual_style.highlighted_style
@@ -784,15 +797,17 @@ class Generator(AbstractODSGenerator):
         if not row:
             # This may occur if command line time filters are activated
             return value
-        if isinstance(value, (RP2Decimal, int, float)):
-            return f'=HYPERLINK("#{self.get_in_out_sheet_name(transaction.asset)}.a{row}:z{row}"; {value})'
-        return f'=HYPERLINK("#{self.get_in_out_sheet_name(transaction.asset)}.a{row}:z{row}"; "{value}")'
+        return get_row_hyperlink(self.get_in_out_sheet_name(transaction.asset), row, value)
 
+    # A value of a Summary row, linked to the first row of its year in the Gain / Loss Detail table of the asset's Tax sheet. A year can have no
+    # detail row: the Summary has whole years (from the year of the -f date), while the Tax sheet starts at the -f date. Then the value has no
+    # link. Example: buy on 2024-01-10, sell on 2024-03-01 and run with -f 2024-06-01: the Summary has the 2024 gain, the Tax sheet has no
+    # detail row for 2024 (RP2 1.7.2 stopped with a KeyError).
     def __get_hyperlinked_summary_value(self, asset: str, value: Any, year: int) -> Any:
-        row: int = self.__tax_sheet_year_2_row[_AssetAndYear(asset, year)]
-        if isinstance(value, (RP2Decimal, int, float)):
-            return f'=HYPERLINK("#{self.get_tax_sheet_name(asset)}.a{row}:z{row}"; {value})'
-        return f'=HYPERLINK("#{self.get_tax_sheet_name(asset)}.a{row}:z{row}"; "{value}")'
+        row: Optional[int] = self.__tax_sheet_year_2_row.get(_AssetAndYear(asset, year))
+        if row is None:
+            return value
+        return get_row_hyperlink(self.get_tax_sheet_name(asset), row, value)
 
     def __get_in_out_sheet_row(self, transaction: AbstractTransaction) -> Optional[int]:
         if transaction not in self.__in_out_sheet_transaction_2_row:
@@ -805,6 +820,12 @@ class Generator(AbstractODSGenerator):
         )
 
         gain_loss_set: GainLossSet = computed_data.gain_loss_set
+        # The Unique Id cells of the taxable event and of the acquired lot name them by their unique id or, without one, by their row in the
+        # input, with or without date filters (see AbstractTransaction.get_name()): e.g. row 4 of the B1 input sheet, or crypto fee of row 4 of
+        # the B1 input sheet for the out-transaction that models the crypto fee of a purchase. They link to the row of the In-Out sheet, if
+        # the date filters (-f, -t) leave one. Before (C14 of the third review of eprbell/rp2#155), a cell without unique id was empty, also
+        # where it linked to a row, and with a date filter that left out a lot, the lot was named by its row (R17).
+        name_texts: TransactionNameTexts = self._get_transaction_name_texts()
 
         taxable_event_style_modifier: str = ""
         acquired_lot_style_modifier: str = "_alt"
@@ -815,9 +836,9 @@ class Generator(AbstractODSGenerator):
         for entry in gain_loss_set:
             gain_loss: GainLoss = cast(GainLoss, entry)
             border_suffix: str = ""
-            border_style = self.__get_border_style(gain_loss.taxable_event.timestamp.year, year)
-            if gain_loss.taxable_event.timestamp.year != year:
-                self.__tax_sheet_year_2_row[_AssetAndYear(asset, gain_loss.taxable_event.timestamp.year)] = row_index + 1
+            border_style = self.__get_border_style(gain_loss.taxable_event.tax_year, year)
+            if gain_loss.taxable_event.tax_year != year:
+                self.__tax_sheet_year_2_row[_AssetAndYear(asset, gain_loss.taxable_event.tax_year)] = row_index + 1
             year = border_style.year
             border_suffix = border_style.border_suffix
             transparent_style: str = f"transparent{border_suffix}"
@@ -880,7 +901,7 @@ class Generator(AbstractODSGenerator):
                 sheet,
                 row_index,
                 10,
-                self.__get_hyperlinked_transaction_value(gain_loss.taxable_event, gain_loss.taxable_event.unique_id),
+                self.__get_hyperlinked_transaction_value(gain_loss.taxable_event, gain_loss.taxable_event.get_name(name_texts)),
                 visual_style=taxable_event_style,
                 data_style="fiat",
             )
@@ -900,27 +921,29 @@ class Generator(AbstractODSGenerator):
                     # Last fraction: change color
                     acquired_lot_style_modifier = "" if acquired_lot_style_modifier == "_alt" else "_alt"
                 acquired_lot_style = f"acquired_lot{acquired_lot_style_modifier}{border_suffix}"
-                current_acquired_lot_fraction: int = gain_loss_set.get_acquired_lot_fraction(gain_loss) + 1
-                total_acquired_lot_fractions: int = gain_loss_set.get_acquired_lot_number_of_fractions(gain_loss.acquired_lot)
-                acquired_lot_note: str = (
-                    f"{current_acquired_lot_fraction}/"
-                    f"{total_acquired_lot_fractions}: "
-                    f"{gain_loss.crypto_amount:.8f} of "
-                    f"{gain_loss.acquired_lot.crypto_balance_change:.8f} "
-                    f"{asset}"
-                )
+                # The lot's cells link to the row of its original lot in the In-Out sheet, and the unique id is the original lot's: with
+                # per-wallet application, coins that came through transfers or the opening allocation are in a lot that RP2 created for their
+                # wallet, which has no row (see _get_acquired_lot_description()). The values are those of the coins taken from the wallet's
+                # lot. If a date filter (-f, -t) leaves the original lot out of the In-Out sheet, the cells have no link.
+                # Example: buy 2 coins on Coinbase (lot i1), send them to Kraken and sell 1: the sale's lot cells link to i1's row.
+                source_lot: InTransaction = gain_loss.acquired_lot.original_lot
+                acquired_lot_note: str = self._get_acquired_lot_description(gain_loss_set, gain_loss)
+                # Acquired Lot Fraction % is the fraction of the original lot, the in-transaction that the cells link to (as the legend says):
+                # selling 1 coin of a wallet's lot t1/-1 (2 coins, moved from i1, a purchase of 5 coins) is 20% of i1. The description names
+                # the wallet's lot (1 of its 2 coins). The amount, fee and cost basis of the coins are the same in both lots.
+                source_lot_fraction: RP2Decimal = gain_loss.crypto_amount / source_lot.crypto_balance_change
                 self._fill_cell(
                     sheet,
                     row_index,
                     12,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.acquired_lot.timestamp),
+                    self.__get_hyperlinked_transaction_value(source_lot, gain_loss.acquired_lot.cost_basis_timestamp),
                     visual_style=acquired_lot_style,
                 )
                 self._fill_cell(
                     sheet,
                     row_index,
                     13,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.acquired_lot_fraction_percentage),
+                    self.__get_hyperlinked_transaction_value(source_lot, source_lot_fraction),
                     visual_style=acquired_lot_style,
                     data_style="percent",
                 )
@@ -928,7 +951,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     14,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.acquired_lot_fiat_amount_with_fee_fraction),
+                    self.__get_hyperlinked_transaction_value(source_lot, gain_loss.acquired_lot_fiat_amount_with_fee_fraction),
                     visual_style=acquired_lot_style,
                     data_style="fiat",
                 )
@@ -937,7 +960,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     15,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, fiat_fee_fraction),
+                    self.__get_hyperlinked_transaction_value(source_lot, fiat_fee_fraction),
                     visual_style=acquired_lot_style,
                     data_style="fiat",
                 )
@@ -945,7 +968,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     16,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.fiat_cost_basis),
+                    self.__get_hyperlinked_transaction_value(source_lot, gain_loss.fiat_cost_basis),
                     visual_style=highlighted_style,
                     data_style="fiat",
                 )
@@ -953,7 +976,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     17,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.acquired_lot.spot_price),
+                    self.__get_hyperlinked_transaction_value(source_lot, gain_loss.acquired_lot.spot_price),
                     visual_style=acquired_lot_style,
                     data_style="fiat",
                 )
@@ -961,7 +984,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     18,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, gain_loss.acquired_lot.unique_id),
+                    self.__get_hyperlinked_transaction_value(source_lot, source_lot.get_name(name_texts)),
                     visual_style=acquired_lot_style,
                     data_style="fiat",
                 )
@@ -969,7 +992,7 @@ class Generator(AbstractODSGenerator):
                     sheet,
                     row_index,
                     19,
-                    self.__get_hyperlinked_transaction_value(gain_loss.acquired_lot, acquired_lot_note),
+                    self.__get_hyperlinked_transaction_value(source_lot, acquired_lot_note),
                     visual_style=f"acquired_lot_note{border_suffix}",
                 )
 
