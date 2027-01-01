@@ -53,6 +53,17 @@ class TestInputParser(unittest.TestCase):
         self._verify_good_sheet("B3", out_empty=True, intra_empty=False)
         self._verify_good_sheet("B4", out_empty=False, intra_empty=False)
 
+    def test_non_numeric_crypto_in(self) -> None:
+        for value, message in (
+            ("__unknown", "3: .*unresolved DaLI transaction.*crypto_in"),
+            ("invalid", "Argument 'crypto_in' has non-numeric value: invalid"),
+        ):
+            with self.subTest(value=value):
+                document: object = open_ods(self._good_input_configuration, "./input/test_data.ods")
+                document.sheets["B1"]["H3"].set_value(value)  # type: ignore[attr-defined, misc]
+                with self.assertRaisesRegex(RP2ValueError, message):
+                    parse_ods(self._good_input_configuration, "B1", document)
+
     def _verify_good_sheet(self, sheet_name: str, out_empty: bool, intra_empty: bool) -> None:
         asset = sheet_name
         input_file_handle: object = open_ods(configuration=self._good_input_configuration, input_file_path="./input/test_data.ods")
